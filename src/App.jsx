@@ -49,7 +49,12 @@ export default function CouzeoStock() {
   const [modalType, setModalType] = useState(null);
   const [form, setForm] = useState({ produitId: "", qte: "", note: "", user: "Marc", fournisseur: "Solenis" });
   const [barcodeInput, setBarcodeInput] = useState("");
-  const [scanMode, setScanMode] = useState(false);
+  const [scanMode, setScanMode] = useState(false); // mode pistolet clavier
+  const [cameraOpen, setCameraOpen] = useState(false); // mode caméra smartphone
+  const [cameraTarget, setCameraTarget] = useState(null); // 'mouvement' | 'product'
+  const [cameraError, setCameraError] = useState("");
+  const videoRef = useRef(null);
+  const codeReaderRef = useRef(null);
   const [toast, setToast] = useState(null);
   const [filterCat, setFilterCat] = useState("Tous");
   const [searchQ, setSearchQ] = useState("");
@@ -77,6 +82,74 @@ export default function CouzeoStock() {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3000);
   };
+
+  // ── Caméra ZXing ──
+  const openCamera = (target) => {
+    setCameraTarget(target);
+    setCameraError("");
+    setCameraOpen(true);
+  };
+
+  const closeCamera = () => {
+    if (codeReaderRef.current) {
+      try { codeReaderRef.current.reset(); } catch(e) {}
+      codeReaderRef.current = null;
+    }
+    setCameraOpen(false);
+    setCameraTarget(null);
+    setCameraError("");
+  };
+
+  const onCameraResult = (code) => {
+    closeCamera();
+    if (cameraTarget === "mouvement") {
+      const prod = products.find(p => p.barcode === code);
+      if (prod) { setForm(f => ({ ...f, produitId: String(prod.id) })); showToast(`✓ ${prod.name}`, "success"); }
+      else showToast(`Code scanné : ${code} — non reconnu`, "error");
+    }
+    if (cameraTarget === "product") {
+      setProductForm(f => ({ ...f, barcode: code }));
+      showToast(`✓ Code scanné : ${code}`, "success");
+    }
+  };
+
+  useEffect(() => {
+    if (!cameraOpen || !videoRef.current) return;
+    let active = true;
+    const script = document.createElement("script");
+    script.src = "https://unpkg.com/@zxing/library@0.19.1/umd/index.min.js";
+    script.onload = () => {
+      if (!active || !videoRef.current) return;
+      try {
+        const ZXing = window.ZXing;
+        const hints = new Map();
+        const formats = [
+          ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8,
+          ZXing.BarcodeFormat.CODE_128, ZXing.BarcodeFormat.CODE_39,
+          ZXing.BarcodeFormat.QR_CODE, ZXing.BarcodeFormat.UPC_A,
+        ];
+        hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, formats);
+        const reader = new ZXing.BrowserMultiFormatReader(hints);
+        codeReaderRef.current = reader;
+        reader.decodeFromConstraints(
+          { video: { facingMode: "environment" } },
+          videoRef.current,
+          (result, err) => {
+            if (!active) return;
+            if (result) { onCameraResult(result.getText()); }
+            if (err && !(err instanceof ZXing.NotFoundException)) {
+              setCameraError("Impossible d'accéder à la caméra. Vérifiez les permissions.");
+            }
+          }
+        );
+      } catch(e) {
+        setCameraError("Erreur d'initialisation du scanner.");
+      }
+    };
+    script.onerror = () => setCameraError("Impossible de charger le scanner.");
+    document.head.appendChild(script);
+    return () => { active = false; closeCamera(); };
+  }, [cameraOpen]);
 
   useEffect(() => {
     if (!scanMode && !scanForProduct) return;
@@ -300,6 +373,55 @@ export default function CouzeoStock() {
         .list-row:last-child{border-bottom:none}
       `}</style>
 
+      {/* ── MODAL CAMÉRA ── */}
+      {cameraOpen && (
+        <div style={{ position: "fixed", inset: 0, background: "#000", zIndex: 500, display: "flex", flexDirection: "column" }}>
+          {/* Header */}
+          <div style={{ padding: "16px 16px 0", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0 }}>
+            <div style={{ fontFamily: "'Syne',sans-serif", fontWeight: 800, fontSize: 18, color: "#fff" }}>📷 Scanner</div>
+            <button onClick={closeCamera} style={{ background: "rgba(255,255,255,.15)", border: "none", color: "#fff", width: 40, height: 40, borderRadius: "50%", fontSize: 18, cursor: "pointer" }}>✕</button>
+          </div>
+          <div style={{ fontSize: 13, color: "rgba(255,255,255,.6)", textAlign: "center", padding: "8px 16px", flexShrink: 0 }}>
+            Pointez la caméra vers le code-barres
+          </div>
+          {/* Viewfinder */}
+          <div style={{ flex: 1, position: "relative", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+            <video ref={videoRef} style={{ width: "100%", height: "100%", objectFit: "cover" }} autoPlay playsInline muted />
+            {/* Cadre de scan */}
+            <div style={{ position: "absolute", width: 240, height: 140, border: "2px solid #58a6ff", borderRadius: 12, boxShadow: "0 0 0 9999px rgba(0,0,0,.5)" }}>
+              {/* Coins */}
+              {[{t:0,l:0},{t:0,r:0},{b:0,l:0},{b:0,r:0}].map((pos,i) => (
+                <div key={i} style={{ position:"absolute", width:20, height:20, borderColor:"#58a6ff", borderStyle:"solid", borderWidth:0,
+                  ...( pos.t===0 ? {top:-2}:{bottom:-2}), ...( pos.l===0 ? {left:-2}:{right:-2}),
+                  borderTopWidth: pos.t===0 ? 3:0, borderBottomWidth: pos.b===0 ? 3:0,
+                  borderLeftWidth: pos.l===0 ? 3:0, borderRightWidth: pos.r===0 ? 3:0,
+                  borderRadius: pos.t===0&&pos.l===0?"8px 0 0 0":pos.t===0&&pos.r===0?"0 8px 0 0":pos.b===0&&pos.l===0?"0 0 0 8px":"0 0 8px 0"
+                }} />
+              ))}
+              {/* Ligne scan animée */}
+              <div style={{ position:"absolute", left:4, right:4, height:2, background:"linear-gradient(90deg,transparent,#58a6ff,transparent)", animation:"scanLine 1.5s ease-in-out infinite", top:"50%" }} />
+            </div>
+            {cameraError && (
+              <div style={{ position:"absolute", bottom:20, left:16, right:16, background:"rgba(248,81,73,.9)", color:"#fff", padding:"12px 16px", borderRadius:10, fontSize:13, textAlign:"center" }}>
+                {cameraError}
+              </div>
+            )}
+          </div>
+          <style>{`@keyframes scanLine{0%,100%{top:20%}50%{top:80%}}`}</style>
+          {/* Saisie manuelle en bas */}
+          <div style={{ padding: "16px", background: "#161b22", flexShrink: 0 }}>
+            <div style={{ fontSize: 11, color: "rgba(255,255,255,.4)", textAlign:"center", marginBottom:10, textTransform:"uppercase", letterSpacing:"0.08em" }}>ou saisir manuellement</div>
+            <div style={{ display:"flex", gap:8 }}>
+              <input placeholder="Code-barres..." value={barcodeInput} onChange={e => setBarcodeInput(e.target.value)}
+                onKeyDown={e => { if(e.key==="Enter" && barcodeInput){ onCameraResult(barcodeInput); setBarcodeInput(""); }}}
+                style={{ flex:1, background:"#0d1117" }} inputMode="numeric" />
+              <button className="bp" style={{ padding:"14px 16px", borderRadius:10 }}
+                onClick={() => { if(barcodeInput){ onCameraResult(barcodeInput); setBarcodeInput(""); }}}>OK</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* TOAST */}
       {toast && <div className={`toast t${toast.type[0]}`}>{toast.msg}</div>}
 
@@ -408,14 +530,24 @@ export default function CouzeoStock() {
               </div>
 
               {/* Scanner */}
-              <div style={{ marginBottom: 16, padding: 12, background: "#0d1117", borderRadius: 12, border: `1px solid ${scanMode ? "#58a6ff" : "#21262d"}` }} className={scanMode ? "pulse" : ""}>
-                <button className={`bo ${scanMode ? "active" : ""}`} style={{ width: "100%", marginBottom: 10, padding: "12px" }} onClick={() => setScanMode(!scanMode)}>
-                  {scanMode ? "🔵 Scanner actif — scannez maintenant" : "📷 Scanner un code-barres"}
-                </button>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <input placeholder="Ou saisir le code-barres..." value={barcodeInput} onChange={e => setBarcodeInput(e.target.value)} onKeyDown={e => e.key === "Enter" && handleManualBarcode()} style={{ flex: 1 }} />
-                  <button className="bp" style={{ padding: "14px 16px", borderRadius: 10, fontSize: 13 }} onClick={handleManualBarcode}>OK</button>
+              <div style={{ marginBottom: 16 }}>
+                <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+                  <button className="bp" style={{ flex: 1, fontSize: 14, display:"flex", alignItems:"center", justifyContent:"center", gap:8 }}
+                    onClick={() => openCamera("mouvement")}>
+                    <span style={{ fontSize: 20 }}>📷</span> Caméra
+                  </button>
+                  <button className="bo" style={{ flex: 1, fontSize: 14, display:"flex", alignItems:"center", justifyContent:"center", gap:8 }}
+                    onClick={() => setScanMode(!scanMode)}>
+                    <span style={{ fontSize: 18 }}>⌨️</span> Manuel
+                  </button>
                 </div>
+                {scanMode && (
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <input placeholder="Saisir le code-barres..." value={barcodeInput} onChange={e => setBarcodeInput(e.target.value)}
+                      onKeyDown={e => e.key === "Enter" && handleManualBarcode()} style={{ flex: 1 }} inputMode="numeric" autoFocus />
+                    <button className="bp" style={{ padding: "14px 16px", borderRadius: 10, fontSize: 13 }} onClick={handleManualBarcode}>OK</button>
+                  </div>
+                )}
               </div>
 
               {/* Fields */}
@@ -524,10 +656,10 @@ export default function CouzeoStock() {
                   <label className="fl">Code-barres</label>
                   <div style={{ display: "flex", gap: 8 }}>
                     <input placeholder="3701234560001" value={productForm.barcode} onChange={e => setProductForm(f => ({ ...f, barcode: e.target.value }))}
-                      style={{ flex: 1, ...(scanForProduct ? { borderColor: "#58a6ff" } : {}) }} className={scanForProduct ? "pulse" : ""} inputMode="numeric" />
-                    <button className={`bo ${scanForProduct ? "active" : ""}`} style={{ whiteSpace: "nowrap", padding: "0 14px", fontSize: 18 }} onClick={() => setScanForProduct(!scanForProduct)}>📷</button>
+                      style={{ flex: 1 }} inputMode="numeric" />
+                    <button className="bp" style={{ whiteSpace: "nowrap", padding: "0 16px", fontSize: 18, borderRadius: 10 }}
+                      onClick={() => openCamera("product")}>📷</button>
                   </div>
-                  {scanForProduct && <div style={{ fontSize: 11, color: "#58a6ff", marginTop: 6 }}>Scannez le code-barres du produit...</div>}
                 </div>
 
                 {/* Aperçu alerte */}
