@@ -15,10 +15,17 @@ const DEFAULT_PRODUCTS = [
 
 const UNITS = ["kg", "L", "bidon", "sac", "pièce", "carton", "flacon", "baril"];
 const FOURNISSEURS_LIST = ["Solenis", "Brenntag", "ProChimio", "Aquachim", "Autre"];
-const OPERATORS = ["Marc", "Lucie", "Thomas", "Sophie"];
+const DEFAULT_OPERATORS = [
+  { id: 1, name: "Marc", role: "Technicien", actif: true },
+  { id: 2, name: "Lucie", role: "Responsable", actif: true },
+  { id: 3, name: "Thomas", role: "Agent", actif: true },
+  { id: 4, name: "Sophie", role: "Technicienne", actif: true },
+];
+const ROLES = ["Technicien", "Technicienne", "Responsable", "Agent", "Chef de bassin", "Stagiaire", "Autre"];
 const formatDate = (d) => new Date(d).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
 const formatDateShort = (d) => new Date(d).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const EMPTY_PRODUCT = { name: "", unit: "kg", barcode: "", category: "", seuil: 5, stockInit: 0, fournisseur: "Solenis", reference: "" };
+const EMPTY_OPERATOR = { name: "", role: "Technicien", actif: true };
 const CAT_ICON = (cat) => ({ "Désinfection": "🧪", "Équilibre pH": "⚗️", "Filtration": "🔬", "Nettoyage": "🧹" }[cat] || "📦");
 
 const NAV_ITEMS = [
@@ -26,7 +33,7 @@ const NAV_ITEMS = [
   { id: "stock", label: "Stock", icon: "≡" },
   { id: "mouvements", label: "Historique", icon: "⇅" },
   { id: "commandes", label: "Commandes", icon: "◫" },
-  { id: "parametrage", label: "Produits", icon: "⚙" },
+  { id: "parametrage", label: "Réglages", icon: "⚙" },
 ];
 
 export default function CouzeoStock() {
@@ -54,6 +61,12 @@ export default function CouzeoStock() {
   const [paramCat, setParamCat] = useState("Tous");
   const [customCat, setCustomCat] = useState("");
   const [scanForProduct, setScanForProduct] = useState(false);
+  // Équipe
+  const [operators, setOperators] = useState(DEFAULT_OPERATORS);
+  const [editingOperator, setEditingOperator] = useState(null); // null | operator | 'new'
+  const [operatorForm, setOperatorForm] = useState(EMPTY_OPERATOR);
+  const [deleteOpConfirm, setDeleteOpConfirm] = useState(null);
+  const [paramTab, setParamTab] = useState("produits"); // 'produits' | 'equipe'
   const barcodeBuffer = useRef("");
   const barcodeTimer = useRef(null);
 
@@ -142,6 +155,36 @@ export default function CouzeoStock() {
     setEditingProduct(prod);
     setProductForm({ name: prod.name, unit: prod.unit, barcode: prod.barcode || "", category: prod.category, seuil: prod.seuil, stockInit: stock[prod.id] ?? 0, fournisseur: prod.fournisseur || "Solenis", reference: prod.reference || "" });
     setCustomCat("");
+  };
+
+  // ── Équipe ──
+  const activeOperators = operators.filter(o => o.actif);
+
+  const saveOperator = () => {
+    if (!operatorForm.name.trim()) return showToast("Le prénom est obligatoire", "error");
+    if (editingOperator === "new") {
+      const newId = Math.max(0, ...operators.map(o => o.id)) + 1;
+      setOperators(prev => [...prev, { ...operatorForm, id: newId }]);
+      showToast(`✓ "${operatorForm.name}" ajouté à l'équipe`, "success");
+    } else {
+      setOperators(prev => prev.map(o => o.id === editingOperator.id ? { ...o, ...operatorForm } : o));
+      // Mettre à jour les mouvements si le nom a changé
+      if (operatorForm.name !== editingOperator.name) {
+        setMouvements(prev => prev.map(m => m.user === editingOperator.name ? { ...m, user: operatorForm.name } : m));
+      }
+      showToast(`✓ "${operatorForm.name}" mis à jour`, "success");
+    }
+    setEditingOperator(null); setOperatorForm(EMPTY_OPERATOR);
+  };
+
+  const deleteOperator = (id) => {
+    setOperators(prev => prev.filter(o => o.id !== id));
+    setDeleteOpConfirm(null);
+    showToast("Salarié supprimé", "success");
+  };
+
+  const toggleOperatorActif = (id) => {
+    setOperators(prev => prev.map(o => o.id === id ? { ...o, actif: !o.actif } : o));
   };
 
   const alertesBas = products.filter(p => stock[p.id] <= p.seuil);
@@ -260,7 +303,7 @@ export default function CouzeoStock() {
       {/* TOAST */}
       {toast && <div className={`toast t${toast.type[0]}`}>{toast.msg}</div>}
 
-      {/* ── MODAL SUPPRESSION ── */}
+      {/* ── MODAL SUPPRESSION PRODUIT ── */}
       {deleteConfirm && (
         <div className="sheet-bg" onClick={() => setDeleteConfirm(null)}>
           <div className="sheet" style={{ maxHeight: "40vh" }} onClick={e => e.stopPropagation()}>
@@ -273,6 +316,75 @@ export default function CouzeoStock() {
               </div>
               <button className="bd" style={{ width: "100%", marginBottom: 10 }} onClick={() => deleteProduct(deleteConfirm.id)}>Supprimer définitivement</button>
               <button className="bo" style={{ width: "100%" }} onClick={() => setDeleteConfirm(null)}>Annuler</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL SUPPRESSION SALARIÉ ── */}
+      {deleteOpConfirm && (
+        <div className="sheet-bg" onClick={() => setDeleteOpConfirm(null)}>
+          <div className="sheet" style={{ maxHeight: "40vh" }} onClick={e => e.stopPropagation()}>
+            <div className="sheet-handle" />
+            <div className="sheet-content">
+              <div style={{ fontSize: 32, textAlign: "center", marginBottom: 12 }}>👤</div>
+              <div style={{ fontFamily: "'Syne',sans-serif", fontWeight: 800, fontSize: 17, textAlign: "center", marginBottom: 8 }}>Supprimer ce salarié ?</div>
+              <div style={{ fontSize: 13, color: "#8b949e", textAlign: "center", marginBottom: 20 }}>
+                <strong style={{ color: "#e6edf3" }}>{deleteOpConfirm.name}</strong> sera retiré de la liste. L'historique des mouvements sera conservé.
+              </div>
+              <button className="bd" style={{ width: "100%", marginBottom: 10 }} onClick={() => deleteOperator(deleteOpConfirm.id)}>Supprimer</button>
+              <button className="bo" style={{ width: "100%" }} onClick={() => setDeleteOpConfirm(null)}>Annuler</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL SALARIÉ (nouveau / édition) ── */}
+      {editingOperator && (
+        <div className="sheet-bg" onClick={() => setEditingOperator(null)}>
+          <div className="sheet" onClick={e => e.stopPropagation()}>
+            <div className="sheet-handle" />
+            <div className="sheet-content">
+              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20 }}>
+                <div style={{ width: 44, height: 44, borderRadius: 12, background: "rgba(88,166,255,.12)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22 }}>👤</div>
+                <div>
+                  <div style={{ fontFamily: "'Syne',sans-serif", fontWeight: 800, fontSize: 18 }}>
+                    {editingOperator === "new" ? "Nouveau salarié" : "Modifier le salarié"}
+                  </div>
+                  <div style={{ fontSize: 12, color: "#8b949e" }}>Équipe Couzeo</div>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                <div>
+                  <label className="fl">Prénom / Nom *</label>
+                  <input placeholder="ex: Jean-Pierre" value={operatorForm.name} onChange={e => setOperatorForm(f => ({ ...f, name: e.target.value }))} />
+                </div>
+                <div>
+                  <label className="fl">Fonction</label>
+                  <select value={operatorForm.role} onChange={e => setOperatorForm(f => ({ ...f, role: e.target.value }))}>
+                    {ROLES.map(r => <option key={r}>{r}</option>)}
+                  </select>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px", background: "#0d1117", borderRadius: 10, border: "1px solid #21262d" }}>
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 500, marginBottom: 2 }}>Compte actif</div>
+                    <div style={{ fontSize: 12, color: "#8b949e" }}>Apparaît dans la liste des opérateurs</div>
+                  </div>
+                  <div
+                    onClick={() => setOperatorForm(f => ({ ...f, actif: !f.actif }))}
+                    style={{ width: 48, height: 26, borderRadius: 13, background: operatorForm.actif ? "#1e6b9c" : "#30363d", cursor: "pointer", position: "relative", transition: "background .2s", flexShrink: 0 }}>
+                    <div style={{ position: "absolute", top: 3, left: operatorForm.actif ? 25 : 3, width: 20, height: 20, borderRadius: "50%", background: "#fff", transition: "left .2s" }} />
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
+                <button className="bp" style={{ flex: 1, fontSize: 15 }} onClick={saveOperator}>
+                  {editingOperator === "new" ? "✓ Ajouter" : "✓ Enregistrer"}
+                </button>
+                <button className="bo" style={{ padding: "14px 18px" }} onClick={() => setEditingOperator(null)}>✕</button>
+              </div>
             </div>
           </div>
         </div>
@@ -323,7 +435,7 @@ export default function CouzeoStock() {
                   <div>
                     <label className="fl">Opérateur</label>
                     <select value={form.user} onChange={e => setForm(f => ({ ...f, user: e.target.value }))}>
-                      {OPERATORS.map(u => <option key={u}>{u}</option>)}
+                      {activeOperators.map(o => <option key={o.id} value={o.name}>{o.name} — {o.role}</option>)}
                     </select>
                   </div>
                   {modalType === "entrée" && (
@@ -669,85 +781,181 @@ export default function CouzeoStock() {
         {view === "parametrage" && (
           <div>
             <div style={{ padding: "20px 16px 0" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-                <div>
-                  <div style={{ fontFamily: "'Syne',sans-serif", fontWeight: 800, fontSize: 22, marginBottom: 2 }}>⚙ Produits</div>
-                  <div style={{ fontSize: 12, color: "#8b949e" }}>{products.length} produits · {allCategories.length} catégories</div>
-                </div>
-                <button className="bp" style={{ fontSize: 13, padding: "10px 14px", borderRadius: 10 }} onClick={() => { setEditingProduct("new"); setProductForm(EMPTY_PRODUCT); setCustomCat(""); }}>
-                  + Nouveau
-                </button>
-              </div>
-              <input placeholder="🔍 Rechercher..." value={paramSearch} onChange={e => setParamSearch(e.target.value)} style={{ marginBottom: 12 }} />
-              <div className="chips-row" style={{ marginBottom: 16 }}>
-                {categories.map(c => <button key={c} className={`chip ${paramCat === c ? "active" : ""}`} onClick={() => setParamCat(c)}>{CAT_ICON(c) !== "📦" || c === "Tous" ? c : c} {c !== "Tous" ? CAT_ICON(c) : ""}</button>)}
+              <div style={{ fontFamily: "'Syne',sans-serif", fontWeight: 800, fontSize: 22, marginBottom: 14 }}>⚙ Réglages</div>
+              {/* Tabs */}
+              <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+                {[{ id: "produits", label: "🧪 Produits", count: products.length }, { id: "equipe", label: "👥 Équipe", count: operators.length }].map(tab => (
+                  <button key={tab.id} className={`chip ${paramTab === tab.id ? "active" : ""}`}
+                    style={{ flex: 1, textAlign: "center", padding: "10px", borderRadius: 12, fontSize: 13, fontWeight: 600 }}
+                    onClick={() => setParamTab(tab.id)}>
+                    {tab.label} <span style={{ fontSize: 11, opacity: 0.7 }}>({tab.count})</span>
+                  </button>
+                ))}
               </div>
             </div>
 
-            <div style={{ padding: "0 16px" }}>
-              {allCategories.filter(cat => paramCat === "Tous" || paramCat === cat).map(cat => {
-                const prods = paramProduits.filter(p => p.category === cat);
-                if (!prods.length) return null;
-                return (
-                  <div key={cat} style={{ marginBottom: 20 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-                      <span style={{ fontSize: 16 }}>{CAT_ICON(cat)}</span>
-                      <span className="bcat">{cat}</span>
-                      <span style={{ fontSize: 11, color: "#8b949e" }}>{prods.length} produit{prods.length > 1 ? "s" : ""}</span>
+            {/* ── TAB PRODUITS ── */}
+            {paramTab === "produits" && (
+              <div>
+                <div style={{ padding: "0 16px", marginBottom: 14 }}>
+                  <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+                    <input placeholder="🔍 Rechercher..." value={paramSearch} onChange={e => setParamSearch(e.target.value)} style={{ flex: 1 }} />
+                    <button className="bp" style={{ fontSize: 13, padding: "10px 14px", borderRadius: 10, whiteSpace: "nowrap" }} onClick={() => { setEditingProduct("new"); setProductForm(EMPTY_PRODUCT); setCustomCat(""); }}>
+                      + Nouveau
+                    </button>
+                  </div>
+                  <div className="chips-row">
+                    {categories.map(c => <button key={c} className={`chip ${paramCat === c ? "active" : ""}`} onClick={() => setParamCat(c)}>{c}</button>)}
+                  </div>
+                </div>
+
+                <div style={{ padding: "0 16px" }}>
+                  {allCategories.filter(cat => paramCat === "Tous" || paramCat === cat).map(cat => {
+                    const prods = paramProduits.filter(p => p.category === cat);
+                    if (!prods.length) return null;
+                    return (
+                      <div key={cat} style={{ marginBottom: 20 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+                          <span style={{ fontSize: 16 }}>{CAT_ICON(cat)}</span>
+                          <span className="bcat">{cat}</span>
+                          <span style={{ fontSize: 11, color: "#8b949e" }}>{prods.length} produit{prods.length > 1 ? "s" : ""}</span>
+                        </div>
+                        <div className="card" style={{ overflow: "hidden" }}>
+                          {prods.map((p, i) => {
+                            const qty = stock[p.id] ?? 0;
+                            const sc = qty === 0 ? "bcrit" : qty <= p.seuil ? "bwarn" : "bok";
+                            const sl = qty === 0 ? "Rupture" : qty <= p.seuil ? "Bas" : "OK";
+                            return (
+                              <div key={p.id} style={{ padding: "13px 14px", borderBottom: i < prods.length - 1 ? "1px solid #21262d" : "none", display: "flex", alignItems: "center", gap: 10 }}>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4, flexWrap: "wrap" }}>
+                                    <span style={{ fontWeight: 500, fontSize: 14 }}>{p.name}</span>
+                                    <span className={`badge ${sc}`} style={{ fontSize: 10, padding: "2px 6px" }}>{sl}</span>
+                                  </div>
+                                  <div style={{ fontSize: 11, color: "#8b949e", display: "flex", gap: 10, flexWrap: "wrap" }}>
+                                    <span>{qty} {p.unit} · seuil {p.seuil}</span>
+                                    {p.fournisseur && <span>{p.fournisseur}</span>}
+                                    {p.reference && <span style={{ fontFamily: "monospace" }}>{p.reference}</span>}
+                                  </div>
+                                </div>
+                                <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                                  <button className="bg" onClick={() => openEdit(p)} style={{ fontSize: 16 }}>✏️</button>
+                                  <button className="bgr" onClick={() => setDeleteConfirm(p)} style={{ fontSize: 16 }}>🗑</button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {paramProduits.length === 0 && (
+                    <div className="card" style={{ padding: 40, textAlign: "center", color: "#8b949e" }}>
+                      <div style={{ fontSize: 28, marginBottom: 10 }}>🔍</div>
+                      <div>Aucun produit trouvé</div>
                     </div>
-                    <div className="card" style={{ overflow: "hidden" }}>
-                      {prods.map((p, i) => {
-                        const qty = stock[p.id] ?? 0;
-                        const sc = qty === 0 ? "bcrit" : qty <= p.seuil ? "bwarn" : "bok";
-                        const sl = qty === 0 ? "Rupture" : qty <= p.seuil ? "Bas" : "OK";
-                        return (
-                          <div key={p.id} style={{ padding: "13px 14px", borderBottom: i < prods.length - 1 ? "1px solid #21262d" : "none", display: "flex", alignItems: "center", gap: 10 }}>
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4, flexWrap: "wrap" }}>
-                                <span style={{ fontWeight: 500, fontSize: 14 }}>{p.name}</span>
-                                <span className={`badge ${sc}`} style={{ fontSize: 10, padding: "2px 6px" }}>{sl}</span>
-                              </div>
-                              <div style={{ fontSize: 11, color: "#8b949e", display: "flex", gap: 10, flexWrap: "wrap" }}>
-                                <span>{qty} {p.unit} · seuil {p.seuil}</span>
-                                {p.fournisseur && <span>{p.fournisseur}</span>}
-                                {p.reference && <span style={{ fontFamily: "monospace" }}>{p.reference}</span>}
-                              </div>
-                            </div>
-                            <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
-                              <button className="bg" onClick={() => openEdit(p)} style={{ fontSize: 16 }}>✏️</button>
-                              <button className="bgr" onClick={() => setDeleteConfirm(p)} style={{ fontSize: 16 }}>🗑</button>
-                            </div>
-                          </div>
-                        );
-                      })}
+                  )}
+                  <div className="card" style={{ padding: 16, marginTop: 8, marginBottom: 8 }}>
+                    <div className="sec-title">Récapitulatif</div>
+                    <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
+                      {[
+                        { label: "Catégories", items: allCategories.map(c => `${CAT_ICON(c)} ${c}`) },
+                        { label: "Fournisseurs", items: [...new Set(products.map(p => p.fournisseur).filter(Boolean))] },
+                      ].map(s => (
+                        <div key={s.label}>
+                          <div style={{ fontSize: 10, color: "#58a6ff", textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 600, marginBottom: 6 }}>{s.label}</div>
+                          {s.items.map(item => <div key={item} style={{ fontSize: 12, color: "#8b949e", marginBottom: 3 }}>{item}</div>)}
+                        </div>
+                      ))}
                     </div>
                   </div>
-                );
-              })}
-
-              {paramProduits.length === 0 && (
-                <div className="card" style={{ padding: 40, textAlign: "center", color: "#8b949e" }}>
-                  <div style={{ fontSize: 28, marginBottom: 10 }}>🔍</div>
-                  <div>Aucun produit trouvé</div>
-                </div>
-              )}
-
-              {/* Récap */}
-              <div className="card" style={{ padding: 16, marginTop: 8, marginBottom: 8 }}>
-                <div className="sec-title">Récapitulatif</div>
-                <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
-                  {[
-                    { label: "Catégories", items: allCategories.map(c => `${CAT_ICON(c)} ${c}`) },
-                    { label: "Fournisseurs", items: [...new Set(products.map(p => p.fournisseur).filter(Boolean))] },
-                  ].map(s => (
-                    <div key={s.label}>
-                      <div style={{ fontSize: 10, color: "#58a6ff", textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 600, marginBottom: 6 }}>{s.label}</div>
-                      {s.items.map(item => <div key={item} style={{ fontSize: 12, color: "#8b949e", marginBottom: 3 }}>{item}</div>)}
-                    </div>
-                  ))}
                 </div>
               </div>
-            </div>
+            )}
+
+            {/* ── TAB ÉQUIPE ── */}
+            {paramTab === "equipe" && (
+              <div style={{ padding: "0 16px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+                  <div style={{ fontSize: 12, color: "#8b949e" }}>
+                    {activeOperators.length} actif{activeOperators.length > 1 ? "s" : ""} · {operators.filter(o => !o.actif).length} inactif{operators.filter(o => !o.actif).length > 1 ? "s" : ""}
+                  </div>
+                  <button className="bp" style={{ fontSize: 13, padding: "10px 14px", borderRadius: 10 }}
+                    onClick={() => { setEditingOperator("new"); setOperatorForm(EMPTY_OPERATOR); }}>
+                    + Ajouter
+                  </button>
+                </div>
+
+                {/* Actifs */}
+                {activeOperators.length > 0 && (
+                  <div style={{ marginBottom: 20 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+                      <span className="bcat">Actifs</span>
+                      <span style={{ fontSize: 11, color: "#8b949e" }}>{activeOperators.length} personne{activeOperators.length > 1 ? "s" : ""}</span>
+                    </div>
+                    <div className="card" style={{ overflow: "hidden" }}>
+                      {activeOperators.map((op, i) => (
+                        <div key={op.id} style={{ padding: "14px", borderBottom: i < activeOperators.length - 1 ? "1px solid #21262d" : "none", display: "flex", alignItems: "center", gap: 12 }}>
+                          <div style={{ width: 40, height: 40, borderRadius: 12, background: "linear-gradient(135deg,#1e6b9c,#2d82bc)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, fontFamily: "'Syne',sans-serif", fontWeight: 800, color: "#fff", flexShrink: 0 }}>
+                            {op.name.charAt(0).toUpperCase()}
+                          </div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 2 }}>{op.name}</div>
+                            <div style={{ fontSize: 12, color: "#8b949e" }}>{op.role}</div>
+                          </div>
+                          <div style={{ display: "flex", gap: 4, flexShrink: 0, alignItems: "center" }}>
+                            <button className="bg" onClick={() => { setEditingOperator(op); setOperatorForm({ name: op.name, role: op.role, actif: op.actif }); }} style={{ fontSize: 15 }}>✏️</button>
+                            <button className="bg" onClick={() => toggleOperatorActif(op.id)} style={{ fontSize: 13, color: "#8b949e", padding: "8px 10px" }} title="Désactiver">⏸</button>
+                            <button className="bgr" onClick={() => setDeleteOpConfirm(op)} style={{ fontSize: 15 }}>🗑</button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Inactifs */}
+                {operators.filter(o => !o.actif).length > 0 && (
+                  <div style={{ marginBottom: 20 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+                      <span style={{ background: "rgba(139,148,158,.1)", color: "#8b949e", border: "1px solid rgba(139,148,158,.2)", padding: "3px 8px", borderRadius: 6, fontSize: 10, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.04em" }}>Inactifs</span>
+                    </div>
+                    <div className="card" style={{ overflow: "hidden", opacity: 0.65 }}>
+                      {operators.filter(o => !o.actif).map((op, i) => (
+                        <div key={op.id} style={{ padding: "13px 14px", borderBottom: i < operators.filter(o => !o.actif).length - 1 ? "1px solid #21262d" : "none", display: "flex", alignItems: "center", gap: 12 }}>
+                          <div style={{ width: 40, height: 40, borderRadius: 12, background: "#21262d", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, fontFamily: "'Syne',sans-serif", fontWeight: 800, color: "#8b949e", flexShrink: 0 }}>
+                            {op.name.charAt(0).toUpperCase()}
+                          </div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontWeight: 500, fontSize: 14, color: "#8b949e", marginBottom: 2 }}>{op.name}</div>
+                            <div style={{ fontSize: 12, color: "#8b949e" }}>{op.role} · inactif</div>
+                          </div>
+                          <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                            <button className="bg" onClick={() => toggleOperatorActif(op.id)} style={{ fontSize: 13, padding: "8px 10px" }} title="Réactiver">▶</button>
+                            <button className="bgr" onClick={() => setDeleteOpConfirm(op)} style={{ fontSize: 15 }}>🗑</button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {operators.length === 0 && (
+                  <div className="card" style={{ padding: 40, textAlign: "center", color: "#8b949e" }}>
+                    <div style={{ fontSize: 32, marginBottom: 10 }}>👥</div>
+                    <div>Aucun salarié enregistré</div>
+                  </div>
+                )}
+
+                {/* Info */}
+                <div className="card" style={{ padding: 14, marginBottom: 8, display: "flex", gap: 10, alignItems: "flex-start" }}>
+                  <span style={{ fontSize: 16, flexShrink: 0 }}>ℹ️</span>
+                  <div style={{ fontSize: 12, color: "#8b949e", lineHeight: 1.5 }}>
+                    Seuls les salariés <strong style={{ color: "#e6edf3" }}>actifs</strong> apparaissent dans la liste de sélection lors des entrées/sorties. Les inactifs ne sont pas supprimés et restent dans l'historique.
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
